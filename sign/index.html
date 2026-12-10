@@ -16,7 +16,17 @@
   .head h1{font-size:22px;margin:0}
   .head .sub{font-size:16px;color:#555}
   .test{display:inline-block;background:#d32020;color:#fff;font-weight:800;letter-spacing:1px;border-radius:8px;padding:2px 10px;font-size:16px;margin-left:6px;vertical-align:middle}
+  [hidden]{display:none !important}
   .test[hidden]{display:none !important}
+  .modes{display:flex;flex-direction:column;gap:8px;margin:0 0 14px}
+  button.mode{flex:none;width:100%;text-align:left;font-size:20px;line-height:1.25;padding:14px 16px;min-height:64px;border-color:#b9bfc8;color:#111;background:#fff}
+  button.mode::before{content:"\25CB\00a0\00a0";font-weight:400}
+  button.mode.on::before{content:"\25CF\00a0\00a0"}
+  button.mode.on{background:#1a5fd0;border-color:#1a5fd0;color:#fff}
+  button.mode.door{border-color:#e07b14;background:#fff4e6;color:#0a1a3a}
+  button.mode.door.on{background:#9a3412;border-color:#9a3412;color:#fff}
+  #uploadPhoto{margin-top:8px}
+  #doorFields{margin-top:16px}
   dl{margin:10px 0 0;display:grid;grid-template-columns:auto 1fr;gap:4px 14px}
   dt{color:#555;font-size:16px;padding-top:2px}
   dd{margin:0;font-weight:600;word-break:break-word}
@@ -40,7 +50,7 @@
   .thumb img{width:100%;height:100%;object-fit:cover;display:block}
   .thumb.busy::after{content:"…";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:34px;color:#555}
   .thumb button.rm{position:absolute;top:4px;right:4px;width:40px;height:40px;min-height:0;padding:0;flex:none;border-radius:50%;border:2px solid #fff;background:#0a1a3a;color:#fff;font-size:22px;line-height:1}
-  .err{color:#b00020;font-weight:700;margin-top:12px;display:none}
+  .err{color:#b00020;font-weight:700;margin-top:12px;display:none;scroll-margin-bottom:28px}
   #result{display:none}
   #result img{width:100%;border:1px solid #dcdfe4;border-radius:12px;display:block;-webkit-touch-callout:default}
   .steps{font-size:19px;margin:12px 0 0}
@@ -69,21 +79,33 @@
   </section>
 
   <section class="card" id="signCard">
-    <label for="name">Received by (print name)</label>
-    <input id="name" type="text" autocomplete="off" autocapitalize="words" placeholder="Full name">
-    <div style="height:12px"></div>
-    <label>Signature</label>
-    <div class="padwrap" id="padwrap">
-      <canvas id="pad" aria-label="Signature pad"></canvas>
-      <div class="line"></div>
-      <div class="hint" id="hint">Sign here with your finger</div>
+    <div class="modes" role="group" aria-label="Delivery proof">
+      <button type="button" id="modeSign" class="mode on" aria-pressed="true">Customer signed</button>
+      <button type="button" id="modeDoor" class="mode door" aria-pressed="false">No signature: left at door / porch</button>
+    </div>
+    <div id="signFields">
+      <label for="name">Received by (print name)</label>
+      <input id="name" type="text" autocomplete="off" autocapitalize="words" placeholder="Full name">
+      <div style="height:12px"></div>
+      <label>Signature</label>
+      <div class="padwrap" id="padwrap">
+        <canvas id="pad" aria-label="Signature pad"></canvas>
+        <div class="line"></div>
+        <div class="hint" id="hint">Sign here with your finger</div>
+      </div>
     </div>
     <div class="photos">
-      <label>Photos <span style="font-weight:400;color:#666">(optional)</span></label>
+      <label id="photoLabel">Photos <span style="font-weight:400;color:#666">(optional)</span></label>
       <input id="photoInput" type="file" accept="image/*" capture="environment" multiple hidden>
+      <input id="uploadInput" type="file" accept="image/*" multiple hidden>
       <button type="button" id="addPhoto" class="addphoto">&#10133; Add photo</button>
-      <p class="phint">Delivery or signed packing slip</p>
+      <button type="button" id="uploadPhoto" class="addphoto" hidden>Choose from Photos</button>
+      <p class="phint" id="photoHint">Delivery or signed packing slip</p>
       <div class="thumbs" id="thumbs"></div>
+    </div>
+    <div id="doorFields" hidden>
+      <label for="doorNote">Note <span style="font-weight:400;color:#666">(optional)</span></label>
+      <input id="doorNote" type="text" maxlength="140" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" placeholder="Left on front porch per customer">
     </div>
     <div class="row">
       <button type="button" id="clear">Clear</button>
@@ -122,6 +144,7 @@
     dpr=Math.max(1,window.devicePixelRatio||1);
     var r=wrap.getBoundingClientRect();
     var w=Math.round(r.width-4), h=Math.round(r.height-4);
+    if(w<50||h<50) return;
     if(canvas.width===Math.round(w*dpr)&&canvas.height===Math.round(h*dpr)) return;
     canvas.width=Math.round(w*dpr); canvas.height=Math.round(h*dpr);
     redraw();
@@ -162,10 +185,15 @@
   window.addEventListener('resize',resize);
   resize();
 
-  document.getElementById('clear').onclick=function(){strokes=[];redraw();hideErr();};
+  var doorMode=false;
+  document.getElementById('clear').onclick=function(){
+    strokes=[];redraw();
+    if(doorMode) document.getElementById('doorNote').value='';
+    hideErr();
+  };
 
   var errEl=document.getElementById('err');
-  function showErr(m){errEl.textContent=m;errEl.style.display='block';}
+  function showErr(m){errEl.textContent=m;errEl.style.display='block';try{errEl.scrollIntoView({block:'nearest',behavior:'smooth'});}catch(e){}}
   function hideErr(){errEl.style.display='none';}
 
   function nowText(){
@@ -208,11 +236,101 @@
     return out;
   }
 
+  // Proof image for an unattended drop: the photo, the mark, and the delivered time.
+  function buildDoorImage(time, note, photoImg, photoCount){
+    var W=1200, x=40, inner=W-80;
+    var iw=photoImg.naturalWidth||photoImg.width, ih=photoImg.naturalHeight||photoImg.height;
+    if(!iw||!ih) throw new Error('empty photo');
+    var measure=document.createElement('canvas').getContext('2d');
+    measure.font='30px Helvetica, Arial, sans-serif';
+    var noteLines=[];
+    if(note){
+      note.split(' ').forEach(function(word){
+        if(!word) return;
+        var cur=noteLines.length?noteLines[noteLines.length-1]:'';
+        var trial=cur?cur+' '+word:word;
+        if(cur&&measure.measureText(trial).width<=inner) noteLines[noteLines.length-1]=trial;
+        else noteLines.push(word);
+      });
+      if(noteLines.length>4) noteLines=noteLines.slice(0,4);
+    }
+    var bannerY=236, bannerH=84, photoY=bannerY+bannerH+16, photoH=680;
+    var y=photoY+photoH+24;
+    var H=y+(photoCount>1?40:0)+(noteLines.length?(noteLines.length-1)*40+52:0)+46+22+32;
+    var out=document.createElement('canvas');out.width=W;out.height=H;
+    var c=out.getContext('2d');
+    c.fillStyle='#fff';c.fillRect(0,0,W,H);
+    c.fillStyle='#111';c.font='bold 44px Helvetica, Arial, sans-serif';c.textBaseline='top';
+    c.fillText("Kobi's Delivery — Proof of Delivery",40,32);
+    c.font='bold 38px Helvetica, Arial, sans-serif';
+    c.fillText('Waybill '+wbLabel,40,92);
+    if(isTest){c.fillStyle='#d32020';var tx=40+c.measureText('Waybill '+wbLabel).width+20;c.fillRect(tx,90,130,46);c.fillStyle='#fff';c.font='bold 32px Helvetica, Arial, sans-serif';c.fillText('TEST',tx+20,97);}
+    c.fillStyle='#444';c.font='28px Helvetica, Arial, sans-serif';
+    var line2=[info.customer&&('Customer: '+info.customer),info.pieces,info.weight].filter(Boolean).join('  •  ');
+    var line3=[info.from&&('From: '+info.from),info.to&&('To: '+info.to)].filter(Boolean).join('   →   ');
+    c.fillText(line2,40,148,W-80);c.fillText(line3,40,186,W-80);
+    c.fillStyle='#9a3412';c.fillRect(x,bannerY,inner,bannerH);
+    c.fillStyle='#fff';c.font='bold 36px Helvetica, Arial, sans-serif';
+    var stamp='Left at door, no signature';
+    var tw=c.measureText(stamp).width;
+    c.fillText(stamp, x+Math.max(16,(inner-tw)/2), bannerY+24);
+    c.fillStyle='#f4f5f7';c.fillRect(x,photoY,inner,photoH);
+    var maxW=inner-16, maxH=photoH-16, sc=Math.min(maxW/iw, maxH/ih);
+    var dw=Math.max(1,Math.round(iw*sc)), dh=Math.max(1,Math.round(ih*sc));
+    c.drawImage(photoImg, x+Math.round((inner-dw)/2), photoY+Math.round((photoH-dh)/2), dw, dh);
+    c.strokeStyle='#c5cad1';c.lineWidth=2;c.strokeRect(x+1,photoY+1,inner-2,photoH-2);
+    if(photoCount>1){
+      c.fillStyle='#333';c.font='28px Helvetica, Arial, sans-serif';
+      c.fillText('Photo 1 of '+photoCount+' \u2014 every photo is attached.', x, y, inner);
+      y+=40;
+    }
+    if(noteLines.length){
+      c.fillStyle='#111';c.font='bold 30px Helvetica, Arial, sans-serif';
+      c.fillText('Note: '+noteLines[0], x, y, inner);
+      c.font='30px Helvetica, Arial, sans-serif';
+      for(var i=1;i<noteLines.length;i++){y+=40;c.fillText(noteLines[i], x, y, inner);}
+      y+=52;
+    }
+    c.fillStyle='#111';c.font='bold 32px Helvetica, Arial, sans-serif';
+    c.fillText('Delivered: '+time, x, y, inner);
+    y+=46;
+    c.fillStyle='#888';c.font='22px Helvetica, Arial, sans-serif';
+    c.fillText('kobisdelivery.com', x, y);
+    return out;
+  }
+
   // ---- optional photos (delivery / packing slip) ----
   var MAX_PHOTOS=6, MAX_EDGE=1600, JPEG_Q=0.8;
   var photos=[], pending=0, photoSeq=0;
   var photoInput=document.getElementById('photoInput'), thumbsEl=document.getElementById('thumbs'), addBtn=document.getElementById('addPhoto');
+  var uploadInput=document.getElementById('uploadInput'), uploadBtn=document.getElementById('uploadPhoto');
+  var photoLabel=document.getElementById('photoLabel'), photoHint=document.getElementById('photoHint');
   addBtn.onclick=function(){ if(photos.length+pending>=MAX_PHOTOS){showErr('Up to '+MAX_PHOTOS+' photos.');return;} hideErr(); photoInput.value=''; photoInput.click(); };
+  uploadBtn.onclick=function(){ if(photos.length+pending>=MAX_PHOTOS){showErr('Up to '+MAX_PHOTOS+' photos.');return;} hideErr(); uploadInput.value=''; uploadInput.click(); };
+  function setMode(door){
+    doorMode=!!door;
+    var signBtn=document.getElementById('modeSign'), doorBtn=document.getElementById('modeDoor');
+    signBtn.classList.toggle('on', !doorMode);
+    signBtn.setAttribute('aria-pressed', doorMode?'false':'true');
+    doorBtn.classList.toggle('on', doorMode);
+    doorBtn.setAttribute('aria-pressed', doorMode?'true':'false');
+    document.getElementById('signFields').hidden=doorMode;
+    document.getElementById('doorFields').hidden=!doorMode;
+    uploadBtn.hidden=!doorMode;
+    if(doorMode){
+      photoLabel.innerHTML='Delivery photo <span style="font-weight:400;color:#666">(required)</span>';
+      photoHint.textContent='Take a photo or choose one from your library.';
+      addBtn.textContent='Take photo';
+    }else{
+      photoLabel.innerHTML='Photos <span style="font-weight:400;color:#666">(optional)</span>';
+      photoHint.textContent='Delivery or signed packing slip';
+      addBtn.textContent='\u2795 Add photo';
+      requestAnimationFrame(function(){resize();});
+    }
+    hideErr();
+  }
+  document.getElementById('modeSign').onclick=function(){setMode(false);};
+  document.getElementById('modeDoor').onclick=function(){setMode(true);};
   function shrink(file){
     return new Promise(function(resolve,reject){
       var url=URL.createObjectURL(file), img=new Image();
@@ -223,7 +341,11 @@
           var c=document.createElement('canvas');c.width=cw;c.height=ch;
           var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,cw,ch);x.drawImage(img,0,0,cw,ch);
           URL.revokeObjectURL(url);
-          resolve(c.toDataURL('image/jpeg',JPEG_Q));
+          var du=c.toDataURL('image/jpeg',JPEG_Q);
+          var small=new Image();
+          small.onload=function(){resolve({dataUrl:du, img:small});};
+          small.onerror=function(){reject(new Error('unreadable'));};
+          small.src=du;
         }catch(e){URL.revokeObjectURL(url);reject(e);}
       };
       img.onerror=function(){URL.revokeObjectURL(url);reject(new Error('unreadable'));};
@@ -237,22 +359,118 @@
     b.onclick=function(){photos=photos.filter(function(p){return p.id!==id;});if(d.parentNode)d.parentNode.removeChild(d);hideErr();};
     d.appendChild(b);thumbsEl.appendChild(d);
   }
-  photoInput.addEventListener('change',function(){
-    var files=Array.prototype.slice.call(photoInput.files||[]);
+  function ingestPhotos(list){
+    var files=Array.prototype.slice.call(list||[]);
     var room=MAX_PHOTOS-photos.length-pending;
     if(files.length>room){showErr('Up to '+MAX_PHOTOS+' photos; extra ones were skipped.');files=files.slice(0,Math.max(0,room));}
     files.forEach(function(f){
       pending++;
-      shrink(f).then(function(du){
-        var id=++photoSeq;photos.push({id:id,dataUrl:du});addThumb(id,du);
-      }).catch(function(){showErr('One photo couldn\u2019t be read. You can still sign without it.');})
+      shrink(f).then(function(res){
+        var id=++photoSeq;photos.push({id:id,dataUrl:res.dataUrl,img:res.img});addThumb(id,res.dataUrl);
+      }).catch(function(){showErr(doorMode?'One photo couldn\u2019t be read. Please try another photo.':'One photo couldn\u2019t be read. You can still sign without it.');})
         .then(function(){pending--;});
     });
-  });
+  }
+  photoInput.addEventListener('change',function(){ingestPhotos(photoInput.files);});
+  uploadInput.addEventListener('change',function(){ingestPhotos(uploadInput.files);});
+
+  function publishProof(cfg){
+    var dataUrl=cfg.out.toDataURL('image/png');
+    var outImg=document.getElementById('outImg');
+    outImg.src=dataUrl;
+    outImg.alt=cfg.alt;
+    document.getElementById('again').textContent=cfg.again;
+    lastTitle=cfg.title;
+    lastText=cfg.text;
+    var bin=atob(dataUrl.split(',')[1]),arr=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)arr[i]=bin.charCodeAt(i);
+    var blob=new Blob([arr],{type:'image/png'});
+    var safe=String(wbLabel).replace(/[^A-Za-z0-9_-]+/g,'_');
+    try{lastFile=new File([blob],cfg.fileBase+'-'+safe+'.png',{type:'image/png'});}catch(_){lastFile=null;}
+    lastFiles=lastFile?[lastFile]:[];
+    try{cfg.sendPhotos.forEach(function(ph,i){
+      var pb=atob(ph.dataUrl.split(',')[1]),pa=new Uint8Array(pb.length);for(var k=0;k<pb.length;k++)pa[k]=pb.charCodeAt(k);
+      lastFiles.push(new File([pa],'Photo-'+safe+'-'+(i+1)+'.jpg',{type:'image/jpeg'}));
+    });}catch(_){}
+    if(lastFiles.length>1&&!(navigator.canShare&&navigator.canShare({files:lastFiles}))) lastFiles=lastFile?[lastFile]:[];
+    var instr=document.getElementById('instr'),shareBtn=document.getElementById('share'),noteEl=document.getElementById('note'),status=document.getElementById('status');
+    noteEl.textContent=cfg.text;
+    document.getElementById('signCard').style.display='none';
+    var r=document.getElementById('result');r.style.display='block';
+    r.scrollIntoView({behavior:'smooth',block:'start'});
+    function shareFallback(auto,reason){
+      status.textContent=cfg.captured;
+      var canShare=!!(lastFile&&navigator.canShare&&navigator.share&&navigator.canShare({files:lastFiles.length?lastFiles:[lastFile]}));
+      var pre=reason?'<b>Couldn\u2019t send automatically</b> ('+escapeHtml(reason)+'). ':'';
+      var sub=escapeHtml(cfg.subject);
+      if(canShare){
+        instr.innerHTML=pre+'Tap <b>Share</b> \u2192 <b>Mail</b> \u2192 send to <b>'+EMAIL+'</b> with subject <b>'+sub+'</b>';
+        shareBtn.style.display='';
+      }else{
+        instr.innerHTML=pre+'Sharing isn\u2019t available here. <b>Press and hold the image \u2192 Save to Photos</b>, then email it to <b>'+EMAIL+'</b> with subject <b>'+sub+'</b>.';
+        shareBtn.style.display='none';
+      }
+      if(canShare&&auto){ doShare(); }
+    }
+    var configured=SEND_URL&&SEND_URL.indexOf('__')!==0;
+    if(!configured||navigator.onLine===false||!window.fetch){
+      // Still inside the tap, so the share sheet can open automatically (old behaviour).
+      shareFallback(true,configured?'no signal':'');
+      return;
+    }
+    status.textContent='Sending\u2026';
+    instr.innerHTML=cfg.sending;
+    shareBtn.style.display='none';
+    var sendPhotos=cfg.sendPhotos;
+    sendSignature({key:SEND_KEY,wb:info.wb,customer:info.customer,from:info.from,to:info.to,pieces:info.pieces,weight:info.weight,receivedBy:cfg.receivedBy,signedAt:cfg.time,pngBase64:dataUrl.split(',')[1],photos:sendPhotos.map(function(p,n){return {name:'photo-'+(n+1)+'.jpg',base64:p.dataUrl.split(',')[1]};})})
+      .then(function(j){
+        photos=[];thumbsEl.innerHTML='';
+        if(cfg.onSent) cfg.onSent();
+        var miss=sendPhotos.length&&(!j||(j.photos|0)<sendPhotos.length);
+        status.textContent=cfg.sent;
+        instr.innerHTML=cfg.success(j, miss, sendPhotos.length);
+        shareBtn.style.display='none';
+      })
+      .catch(function(err){
+        // Tap gesture has expired, so iOS won't open the share sheet by itself; show the Share button instead.
+        shareFallback(false,(err&&err.message)||'error');
+      });
+  }
 
   document.getElementById('done').onclick=function(){
     if(document.getElementById('result').style.display==='block') return;
     hideErr();
+    if(doorMode){
+      if(pending>0){showErr('A photo is still loading. Tap Done again in a second.');return;}
+      if(!photos.length||!photos[0].img){showErr(photos.length?'A photo is still loading. Tap Done again in a second.':'Add a photo of where you left it.');return;}
+      var doorNote=document.getElementById('doorNote').value.replace(/\s+/g,' ').trim();
+      if(doorNote.length>140) doorNote=doorNote.slice(0,140);
+      var doorPhotos=photos.slice();
+      var doorTime=nowText();
+      var receivedBy='Left at door, no signature'+(doorNote?' \u2014 '+doorNote:'');
+      var doorOut;
+      try{doorOut=buildDoorImage(doorTime, doorNote, photos[0].img, doorPhotos.length);}
+      catch(e){showErr('That photo couldn\u2019t be used. Please try another.');return;}
+      publishProof({
+        out:doorOut,
+        receivedBy:receivedBy,
+        time:doorTime,
+        sendPhotos:doorPhotos,
+        title:'Left at door '+wbLabel,
+        text:'Left at door, no signature for waybill '+wbLabel+' at '+doorTime+(doorNote?' \u2014 '+doorNote:''),
+        fileBase:'Left-at-door',
+        subject:'Left at door '+wbLabel,
+        captured:'\u2713 Left at door, no signature',
+        sending:'Sending the proof to Kobi\u2019s Delivery. Please wait.',
+        sent:'\u2713 Sent to Kobi\u2019s Delivery',
+        again:'Another delivery',
+        alt:'Left at door proof of delivery',
+        onSent:function(){document.getElementById('doorNote').value='';},
+        success:function(j, miss, n){
+          return 'All done. Marked <b>Left at door, no signature</b>.'+(n&&!miss?' ('+n+' photo'+(n>1?'s':'')+' included)':'')+(miss?'<br><b>The proof was sent, but the photo file(s) may not have arrived.</b> Please email the photo to '+EMAIL+'.':'');
+        }
+      });
+      return;
+    }
     var name=document.getElementById('name').value.trim();
     var inked=strokes.reduce(function(n,s){return n+s.length;},0);
     if(!name){showErr('Please print the receiver\u2019s name.');document.getElementById('name').focus();return;}
@@ -261,61 +479,24 @@
     var sendPhotos=photos.slice();
     var time=nowText();
     var out=buildImage(name,time);
-    var dataUrl=out.toDataURL('image/png');
-    document.getElementById('outImg').src=dataUrl;
-    lastTitle='Signature '+wbLabel;
-    lastText='Signature for waybill '+wbLabel+' \u2014 received by '+name+' at '+time;
-    (function(){
-      var bin=atob(dataUrl.split(',')[1]),arr=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)arr[i]=bin.charCodeAt(i);
-      var blob=new Blob([arr],{type:'image/png'});
-      var safe=String(wbLabel).replace(/[^A-Za-z0-9_-]+/g,'_');
-      try{lastFile=new File([blob],'Signature-'+safe+'.png',{type:'image/png'});}catch(_){lastFile=null;}
-      lastFiles=lastFile?[lastFile]:[];
-      try{sendPhotos.forEach(function(ph,i){
-        var pb=atob(ph.dataUrl.split(',')[1]),pa=new Uint8Array(pb.length);for(var k=0;k<pb.length;k++)pa[k]=pb.charCodeAt(k);
-        lastFiles.push(new File([pa],'Photo-'+safe+'-'+(i+1)+'.jpg',{type:'image/jpeg'}));
-      });}catch(_){}
-      if(lastFiles.length>1&&!(navigator.canShare&&navigator.canShare({files:lastFiles}))) lastFiles=lastFile?[lastFile]:[];
-      var instr=document.getElementById('instr'),shareBtn=document.getElementById('share'),note=document.getElementById('note'),status=document.getElementById('status');
-      note.textContent=lastText;
-      document.getElementById('signCard').style.display='none';
-      var r=document.getElementById('result');r.style.display='block';
-      r.scrollIntoView({behavior:'smooth',block:'start'});
-      function shareFallback(auto,reason){
-        status.textContent='\u2713 Signature captured';
-        var canShare=!!(lastFile&&navigator.canShare&&navigator.share&&navigator.canShare({files:lastFiles.length?lastFiles:[lastFile]}));
-        var pre=reason?'<b>Couldn\u2019t send automatically</b> ('+escapeHtml(reason)+'). ':'';
-        if(canShare){
-          instr.innerHTML=pre+'Tap <b>Share</b> \u2192 <b>Mail</b> \u2192 send to <b>'+EMAIL+'</b> with subject <b>Signature '+escapeHtml(wbLabel)+'</b>';
-          shareBtn.style.display='';
-        }else{
-          instr.innerHTML=pre+'Sharing isn\u2019t available here. <b>Press and hold the image \u2192 Save to Photos</b>, then email it to <b>'+EMAIL+'</b> with subject <b>Signature '+escapeHtml(wbLabel)+'</b>.';
-          shareBtn.style.display='none';
-        }
-        if(canShare&&auto){ doShare(); }
+    publishProof({
+      out:out,
+      receivedBy:name,
+      time:time,
+      sendPhotos:sendPhotos,
+      title:'Signature '+wbLabel,
+      text:'Signature for waybill '+wbLabel+' \u2014 received by '+name+' at '+time,
+      fileBase:'Signature',
+      subject:'Signature '+wbLabel,
+      captured:'\u2713 Signature captured',
+      sending:'Sending the signature to Kobi\u2019s Delivery. Please wait.',
+      sent:'\u2713 Sent to Kobi\u2019s Delivery',
+      again:'Sign again',
+      alt:'Signed proof of delivery',
+      success:function(j, miss, n){
+        return 'All done. You can hand the phone back.'+(n&&!miss?' ('+n+' photo'+(n>1?'s':'')+' included)':'')+(miss?'<br><b>The signature was sent, but the photo(s) may not have arrived.</b> Please email the photo to '+EMAIL+'.':'');
       }
-      var configured=SEND_URL&&SEND_URL.indexOf('__')!==0;
-      if(!configured||navigator.onLine===false||!window.fetch){
-        // Still inside the tap, so the share sheet can open automatically (old behaviour).
-        shareFallback(true,configured?'no signal':'');
-        return;
-      }
-      status.textContent='Sending\u2026';
-      instr.innerHTML='Sending the signature to Kobi\u2019s Delivery. Please wait.';
-      shareBtn.style.display='none';
-      sendSignature({key:SEND_KEY,wb:info.wb,customer:info.customer,from:info.from,to:info.to,pieces:info.pieces,weight:info.weight,receivedBy:name,signedAt:time,pngBase64:dataUrl.split(',')[1],photos:sendPhotos.map(function(p,i){return {name:'photo-'+(i+1)+'.jpg',base64:p.dataUrl.split(',')[1]};})})
-        .then(function(j){
-          photos=[];thumbsEl.innerHTML='';
-          var miss=sendPhotos.length&&(!j||(j.photos|0)<sendPhotos.length);
-          status.textContent='\u2713 Sent to Kobi\u2019s Delivery';
-          instr.innerHTML='All done. You can hand the phone back.'+(sendPhotos.length&&!miss?' ('+sendPhotos.length+' photo'+(sendPhotos.length>1?'s':'')+' included)':'')+(miss?'<br><b>The signature was sent, but the photo(s) may not have arrived.</b> Please email the photo to '+EMAIL+'.':'');
-          shareBtn.style.display='none';
-        })
-        .catch(function(err){
-          // Tap gesture has expired, so iOS won't open the share sheet by itself; show the Share button instead.
-          shareFallback(false,(err&&err.message)||'error');
-        });
-    })();
+    });
   };
   function sendSignature(payload){
     var ctrl=window.AbortController?new AbortController():null;
@@ -335,6 +516,7 @@
   document.getElementById('again').onclick=function(){
     document.getElementById('result').style.display='none';
     document.getElementById('signCard').style.display='block';
+    requestAnimationFrame(function(){resize();});
     window.scrollTo(0,0);
   };
 })();
